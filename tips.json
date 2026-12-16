@@ -1,0 +1,112 @@
+[
+  {
+    "topic": "CONCURRENCY",
+    "title": "Actor Reentrancy Across await",
+    "prompt": "Two tasks call `fetch(id: 42)` simultaneously on a cold cache. How many network requests fire?",
+    "code": "actor ImageCache {\n    private var cache: [Int: Data] = [:]\n\n    func fetch(id: Int) async throws -> Data {\n        if let cached = cache[id] { return cached }\n        let data = try await download(id)\n        cache[id] = data\n        return data\n    }\n}",
+    "answerTitle": "Answer: 2 requests",
+    "answerBody": "Actors prevent data races, not reentrancy. When Task 1 suspends at `await download(id)`, the actor unlocks and lets Task 2 miss the empty cache too. **Fix:** cache an in-flight `Task<Data, Error>` before the first `await`.",
+    "docTitle": "SE-0306: Actor Reentrancy",
+    "docUrl": "https://github.com/swiftlang/swift-evolution/blob/main/proposals/0306-actors.md#actor-reentrancy"
+  },
+  {
+    "topic": "CONCURRENCY",
+    "title": "Task { } Inside @MainActor Still Blocks UI",
+    "prompt": "Tapping Export runs this method on a @MainActor ViewModel. Does `parseLargeCSV(_:)` execute on a background thread?",
+    "code": "@MainActor\nfinal class ExportViewModel {\n    func didTapExport(raw: Data) {\n        Task {\n            let rows = parseLargeCSV(raw) // sync CPU work\n            await save(rows)\n        }\n    }\n}",
+    "answerTitle": "Answer: No — it freezes the main thread",
+    "answerBody": "`Task { }` inherits the enclosing `@MainActor` isolation and runs synchronously on the main thread until a non-isolated `await`. Agents frequently wrap heavy sync work in `Task { }` assuming it moves off-main automatically. **Fix:** move the work into an `@concurrent` async function (Swift 6.2) or run it inside `Task.detached(priority: .userInitiated)`.",
+    "docTitle": "SE-0304: Structured Concurrency",
+    "docUrl": "https://github.com/swiftlang/swift-evolution/blob/main/proposals/0304-structured-concurrency.md"
+  },
+  {
+    "topic": "CONCURRENCY",
+    "title": "nonisolated async Doesn't Always Hop Off Main",
+    "prompt": "With Swift 6.2's `NonisolatedNonsendingByDefault` enabled, where does `decode(_:)` run when called from `@MainActor`?",
+    "code": "struct Parser {\n    nonisolated func decode(_ data: Data) async throws -> Report {\n        try JSONDecoder().decode(Report.self, from: data)\n    }\n}\n\n@MainActor func load(data: Data) async throws {\n    let report = try await Parser().decode(data)\n}",
+    "answerTitle": "Answer: Still on @MainActor",
+    "answerBody": "Under SE-0461, `nonisolated async` functions run on the caller's actor by default instead of hopping to the global concurrent executor. Agents trained on Swift 5.x/6.0 still add `nonisolated async` expecting background execution. **Fix:** annotate genuinely CPU-bound async methods with `@concurrent` to opt into background execution.",
+    "docTitle": "SE-0461: Async Function Isolation",
+    "docUrl": "https://github.com/swiftlang/swift-evolution/blob/main/proposals/0461-async-function-isolation.md"
+  },
+  {
+    "topic": "CONCURRENCY",
+    "title": "Blocking the Cooperative Pool with a Semaphore",
+    "prompt": "An agent bridged a legacy callback SDK inside an `async` function using `DispatchSemaphore`. What goes wrong under concurrent load?",
+    "code": "func fetchToken() async -> String {\n    let sem = DispatchSemaphore(value: 0)\n    var token = \"\"\n    legacySDK.getToken { value in\n        token = value\n        sem.signal()\n    }\n    sem.wait()\n    return token\n}",
+    "answerTitle": "Answer: Thread starvation and deadlock",
+    "answerBody": "Swift's cooperative thread pool has roughly one thread per CPU core and depends on tasks never blocking threads. `sem.wait()` parks a pool thread; if enough tasks block while `legacySDK` needs the pool to deliver its callback, the app deadlocks. **Fix:** suspend cleanly without blocking a thread using `withCheckedContinuation`.",
+    "docTitle": "WWDC21: Swift Concurrency Behind the Scenes",
+    "docUrl": "https://developer.apple.com/videos/play/wwdc2021/10254/"
+  },
+  {
+    "topic": "CONCURRENCY",
+    "title": "withCheckedContinuation Leaking on Early Exit",
+    "prompt": "Look closely at the guard clause inside this continuation wrapper. What happens at runtime when `isReady` is `false`?",
+    "code": "func fetchProfile(isReady: Bool) async -> Profile? {\n    await withCheckedContinuation { continuation in\n        guard isReady else { return }\n        client.load { profile in\n            continuation.resume(returning: profile)\n        }\n    }\n}",
+    "answerTitle": "Answer: The task suspends forever and leaks",
+    "answerBody": "A continuation must be resumed **exactly once** on every path. Returning early skips `resume`, hanging the caller indefinitely and leaking its task frame (resuming twice crashes instead). **Fix:** call `continuation.resume(returning: nil)` before returning, and verify legacy callbacks cannot fire more than once.",
+    "docTitle": "SE-0300: Continuations",
+    "docUrl": "https://github.com/swiftlang/swift-evolution/blob/main/proposals/0300-continuation.md"
+  },
+  {
+    "topic": "MEMORY",
+    "title": "Infinite for-await Loop Defeating deinit",
+    "prompt": "This ViewModel cancels its stream task inside `deinit`. When the view disappears and drops its reference, does `deinit` fire?",
+    "code": "@MainActor\nfinal class PriceFeedVM {\n    var latest: Decimal = 0\n    private var feedTask: Task<Void, Never>?\n\n    init(stream: AsyncStream<Decimal>) {\n        feedTask = Task {\n            for await price in stream { self.latest = price }\n        }\n    }\n    deinit { feedTask?.cancel() }\n}",
+    "answerTitle": "Answer: Never (until the stream terminates)",
+    "answerBody": "The running `Task` captures `self` strongly for the lifetime of the `for await` loop, so `PriceFeedVM`'s retain count never hits zero and `deinit` cannot run. Even `[weak self]` leaks the task unless you break out when `self` becomes `nil`. **Fix:** drive stream observation from SwiftUI's `.task` modifier or an explicit `stop()` method, and check `guard let self else { break }` inside the loop.",
+    "docTitle": "Swift Book: Automatic Reference Counting",
+    "docUrl": "https://docs.swift.org/swift-book/documentation/the-swift-programming-language/automaticreferencecounting"
+  },
+  {
+    "topic": "MEMORY",
+    "title": "Hidden Strong Capture via Method Reference",
+    "prompt": "There is no closure body and no explicit `self.` anywhere in `bind()`. Does this still create a retain cycle?",
+    "code": "final class CheckoutCoordinator {\n    let button = ActionButton() // var onTap: (() -> Void)?\n\n    func bind() {\n        button.onTap = handleTap\n    }\n\n    private func handleTap() { submitOrder() }\n}",
+    "answerTitle": "Answer: Yes — strong retain cycle",
+    "answerBody": "Assigning an instance method directly (`handleTap`) creates a partially applied closure that captures `self` **strongly** with zero visual `self.` cue in PR review. Coding agents frequently refactor closures into this shorthand. **Fix:** keep an explicit capture list: `button.onTap = { [weak self] in self?.handleTap() }`.",
+    "docTitle": "Swift Book: ARC & Retain Cycles",
+    "docUrl": "https://docs.swift.org/swift-book/documentation/the-swift-programming-language/automaticreferencecounting"
+  },
+  {
+    "topic": "MEMORY",
+    "title": "ArraySlice Pinning a Massive Buffer in RAM",
+    "prompt": "`loadAllItems()` returns 50,000 parsed models (~40 MB). Storing only `prefix(5)` in `preview`, how much array storage stays in memory?",
+    "code": "final class FeedCache {\n    var preview: ArraySlice<FeedItem> = []\n\n    func refresh() {\n        let allItems = loadAllItems() // ~40 MB\n        preview = allItems.prefix(5)\n    }\n}",
+    "answerTitle": "Answer: All ~40 MB stay pinned in memory",
+    "answerBody": "`ArraySlice` (and `Substring`) is a view into the original contiguous buffer—it retains the **entire** backing storage even after `allItems` leaves scope. Agents often store `.prefix(...)` or `.dropFirst()` directly on caches and models. **Fix:** copy out a compact array before storing: `preview = Array(allItems.prefix(5))`.",
+    "docTitle": "Apple Docs: ArraySlice",
+    "docUrl": "https://developer.apple.com/documentation/swift/arrayslice"
+  },
+  {
+    "topic": "SWIFTUI",
+    "title": "@State with @Observable Runs init() Repeatedly",
+    "prompt": "`ParentView` re-evaluates its `body` 20 times during a scroll or animation. How many times does `DetailVM.init()` execute?",
+    "code": "struct DetailView: View {\n    @State private var vm = DetailVM()\n\n    var body: some View {\n        Text(vm.title)\n    }\n}",
+    "answerTitle": "Answer: All 20 times",
+    "answerBody": "Unlike `@StateObject` (which used `@autoclosure` to defer creation), `@State` evaluates its default value eagerly every time `DetailView` is initialized—allocating and discarding a fresh `DetailVM` on every parent redraw while keeping the original in SwiftUI storage. If `init()` fires network calls or timers, they duplicate silently. **Fix:** keep `@Observable` `init()` free of side effects and start async work in `.task { }`.",
+    "docTitle": "Apple Docs: Managing Model Data",
+    "docUrl": "https://developer.apple.com/documentation/swiftui/managing-model-data-in-your-app"
+  },
+  {
+    "topic": "SWIFTUI",
+    "title": "if/else Branches Destroying View State",
+    "prompt": "A user types half a query inside `SearchPanel`, then toggles `isCompact`. What happens to their typed `@State` text and transition?",
+    "code": "var body: some View {\n    if isCompact {\n        SearchPanel()\n            .padding(8)\n    } else {\n        SearchPanel()\n            .padding(24)\n    }\n}",
+    "answerTitle": "Answer: Input resets and animation breaks",
+    "answerBody": "An `if/else` creates `_ConditionalContent` with two distinct structural identities. Toggling `isCompact` tears down the first `SearchPanel`—wiping internal `@State`, keyboard focus, and scroll position—and mounts a brand-new instance. **Fix:** keep one structural identity and branch inside the modifier: `SearchPanel().padding(isCompact ? 8 : 24)`.",
+    "docTitle": "WWDC21: Demystify SwiftUI",
+    "docUrl": "https://developer.apple.com/videos/play/wwdc2021/10022/"
+  },
+  {
+    "topic": "SWIFTUI",
+    "title": "Stale @State Initialized From Parent Props",
+    "prompt": "The user selects Account A, then switches to Account B in a master-detail layout. Does `AccountDetailView` update to Account B?",
+    "code": "struct AccountDetailView: View {\n    let accountID: String\n    @State private var vm: AccountVM\n\n    init(accountID: String) {\n        self.accountID = accountID\n        _vm = State(initialValue: AccountVM(id: accountID))\n    }\n    var body: some View { Text(vm.balance) }\n}",
+    "answerTitle": "Answer: No — it stays stuck on Account A",
+    "answerBody": "SwiftUI only uses `State(initialValue:)` the first time a view enters the hierarchy. Re-initializing `AccountDetailView` with a new `accountID` ignores the new `State` wrapper and keeps Account A's `AccountVM`. **Fix:** react to prop changes with `.task(id: accountID) { await vm.load(accountID) }`, or attach `.id(accountID)` at the call site if you intentionally want a full state reset.",
+    "docTitle": "Apple Docs: task(id:priority:_:)",
+    "docUrl": "https://developer.apple.com/documentation/swiftui/view/task(id:priority:_:)"
+  }
+]
