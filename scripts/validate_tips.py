@@ -11,9 +11,10 @@ TIPS_PATH = REPO_ROOT / "tips.json"
 sys.path.insert(0, str(SCRIPT_DIR))
 from post_tip import build_payload  # noqa: E402
 
-REQUIRED_FIELDS = ("topic", "title", "prompt", "code", "answerTitle", "answerBody")
+REQUIRED_FIELDS = ("topic", "difficulty", "title", "prompt", "code", "answerTitle", "answerBody")
 OPTIONAL_FIELDS = ("docTitle", "docUrl")
 ALLOWED_FIELDS = set(REQUIRED_FIELDS) | set(OPTIONAL_FIELDS)
+DIFFICULTIES = ("Beginner+", "Intermediate", "Advanced")
 
 # Teams Workflows webhook payload cap (~28 KB)
 MAX_PAYLOAD_BYTES = 28 * 1024
@@ -103,6 +104,10 @@ def main() -> int:
             val = tip.get(field)
             if not isinstance(val, str) or not val.strip():
                 emit("error", f"Field '{field}' must be a non-empty string.", ref)
+                error_count += 1
+                schema_ok = False
+            elif field == "difficulty" and val not in DIFFICULTIES:
+                emit("error", f"Field 'difficulty' must be one of: {', '.join(DIFFICULTIES)}.", ref)
                 error_count += 1
                 schema_ok = False
 
