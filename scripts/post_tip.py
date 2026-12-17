@@ -82,10 +82,11 @@ def build_payload(tip: dict) -> dict:
                                     "items": [
                                         {
                                             "type": "TextBlock",
-                                            "text": f"SWIFT NO RUST  •  {tip['topic'].upper()}",
+                                            "text": f"SWIFT NO RUST  •  {tip['topic'].upper()}  •  {tip['difficulty'].upper()}",
                                             "size": "Small",
                                             "weight": "Bolder",
                                             "color": "Accent",
+                                            "wrap": True,
                                         }
                                     ],
                                 },
