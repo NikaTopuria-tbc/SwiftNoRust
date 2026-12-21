@@ -5,7 +5,7 @@ Scheduled 2-minute Swift puzzles posted to Microsoft Teams via GitHub Actions an
 ## How It Works
 - **Schedule:** Posts every Tuesday and Thursday at 10:00 AM UTC+4 (`06:00 UTC`).
 - **Format:** Interactive Teams Adaptive Card with a built-in **Reveal / Hide Answer** toggle.
-- **Rotation:** Deterministic date-based indexing from `START_DATE` in `scripts/post_tip.py` (no database or state commits).
+- **Rotation:** Deterministic date-based indexing from `START_DATE` in `scripts/post_tip.py`, using the Tbilisi (`Asia/Tbilisi`, UTC+4) calendar date (no database or state commits).
 
 ## Curriculum
 The first year has 105 slots: the launch card on December 17, 2026, and 104 Tuesday/Thursday cards through December 16, 2027. The launch card stays at index `0`; the rest progress through **Beginner+** (practical framework gotchas), **Intermediate** (lifecycle, cancellation, and data flow), and **Advanced** (isolation, ownership, and identity). Frameworks are mixed throughout.

@@ -5,8 +5,12 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 TIPS_PATH = Path(__file__).resolve().parent.parent / "tips.json"
+
+# The team works in Tbilisi (UTC+4); GitHub runners use UTC.
+TEAM_TZ = ZoneInfo("Asia/Tbilisi")
 
 # Anchor date for deterministic rotation (Thursday, Dec 17, 2026 = Tip #0)
 START_DATE = datetime.date(2026, 12, 17)
@@ -156,7 +160,8 @@ def main() -> None:
     tips = json.loads(TIPS_PATH.read_text(encoding="utf-8"))
 
     override = os.environ.get("TIP_INDEX", "").strip()
-    index = int(override) if override else count_scheduled_slots(START_DATE, datetime.date.today())
+    today = datetime.datetime.now(TEAM_TZ).date()
+    index = int(override) if override else count_scheduled_slots(START_DATE, today)
     tip = tips[index % len(tips)]
 
     payload = json.dumps(build_payload(tip)).encode("utf-8")
