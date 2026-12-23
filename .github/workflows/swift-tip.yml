@@ -1,0 +1,28 @@
+name: Post SwiftNoRust Tip to Teams
+
+on:
+  schedule:
+    # Tuesdays and Thursdays at 10:00 AM UTC+4 (06:00 UTC)
+    - cron: "0 6 * * 2,4"
+  workflow_dispatch:
+    inputs:
+      tip_index:
+        description: "Optional 0-based index from tips.json (leave blank for scheduled tip)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  post-tip:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Post Adaptive Card to Teams
+        env:
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          TIP_INDEX: ${{ github.event.inputs.tip_index }}
+        run: python3 scripts/post_tip.py

@@ -1,0 +1,23 @@
+name: Validate tips.json
+
+on:
+  pull_request:
+    paths:
+      - "tips.json"
+      - "scripts/post_tip.py"
+      - "scripts/validate_tips.py"
+      - ".github/workflows/validate-tips.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-tips:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate tips.json schema and card sizes
+        run: python3 scripts/validate_tips.py
